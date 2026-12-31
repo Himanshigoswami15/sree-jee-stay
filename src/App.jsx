@@ -297,7 +297,7 @@ function RootRedirector() {
         </div>
       )}
 
-      {isManager && (
+      {isManager ? (
         <>
           <button
             type="button"
@@ -309,12 +309,32 @@ function RootRedirector() {
             <span>Onboard New Property</span>
           </button>
 
+          <button
+            type="button"
+            className="saas-btn saas-btn-secondary"
+            onClick={() => navigate('/admin')}
+            style={{ width: '100%', height: '42px', justifyContent: 'center', marginTop: '0.625rem' }}
+          >
+            <ShieldCheck size={15} />
+            <span>Open Admin Console</span>
+          </button>
+
           <HotelRegistryModal
             isOpen={isRegistryOpen}
             onClose={() => setIsRegistryOpen(false)}
             onHotelOnboarded={(slug) => navigate(`/${slug}`)}
           />
         </>
+      ) : (
+        <button
+          type="button"
+          className="saas-btn saas-btn-primary"
+          onClick={() => navigate('/admin')}
+          style={{ width: '100%', height: '44px', justifyContent: 'center' }}
+        >
+          <ShieldCheck size={16} />
+          <span>Admin / Manage Properties</span>
+        </button>
       )}
     </div>
   );
@@ -362,12 +382,12 @@ export default function App() {
     <ErrorBoundary>
       <Routes>
         <Route path="/" element={<RootRedirector />} />
-        <Route path="/manager" element={<ManagerRouteGuard />} />
-        <Route path="/manager/*" element={<ManagerRouteGuard />} />
-        <Route path="/hotels" element={<ManagerRouteGuard />} />
-        <Route path="/properties" element={<ManagerRouteGuard />} />
-        <Route path="/onboard-hotel" element={<ManagerRouteGuard />} />
-        <Route path="/onboard-property" element={<ManagerRouteGuard />} />
+        <Route path="/manager" element={<Navigate to="/admin" replace />} />
+        <Route path="/manager/*" element={<Navigate to="/admin" replace />} />
+        <Route path="/hotels" element={<Navigate to="/admin" replace />} />
+        <Route path="/properties" element={<Navigate to="/admin" replace />} />
+        <Route path="/onboard-hotel" element={<Navigate to="/admin" replace />} />
+        <Route path="/onboard-property" element={<Navigate to="/admin" replace />} />
         <Route path="/hotel/:hotelSlug" element={<HotelWrapper />} />
         <Route path="/property/:hotelSlug" element={<HotelWrapper />} />
         <Route path="/super-admin" element={<SuperAdminPortal />} />

@@ -36,6 +36,9 @@ function purgeTokenIfMismatch(hotelSlug) {
   }
 
   const tokenHotel = (payload.hotelSlug || payload.hotelId || '').toLowerCase();
+  if (payload.role === 'SUPER_ADMIN' || tokenHotel === 'system') {
+    return;
+  }
   if (tokenHotel && tokenHotel !== String(hotelSlug).toLowerCase()) {
     console.log(`[purgeTokenIfMismatch] Removing mismatched token for "${hotelSlug}" (token hotel: "${tokenHotel}")`);
     localStorage.removeItem('jj_access_token');

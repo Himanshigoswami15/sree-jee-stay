@@ -1,12 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Lock, Building2, Plus, RefreshCw, CheckCircle2, AlertCircle, FileText, Trash2, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck, Lock, Building2, Plus, RefreshCw, CheckCircle2, AlertCircle, FileText, Trash2, ExternalLink, ArrowLeft } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
-import { useFeedback } from '../../context/FeedbackContext';
 import { HotelRegistryModal } from './HotelRegistryModal';
 import { JJLogo } from '../Common/JJLogo';
 
 export function SuperAdminPortal() {
-  const { registeredHotels, refreshHotels, deleteHotel } = useFeedback();
+  const navigate = useNavigate();
+
+  const [registeredHotels, setRegisteredHotels] = useState([]);
+  const [isLoadingHotels, setIsLoadingHotels] = useState(false);
+  const [hotelsError, setHotelsError] = useState('');
 
   const [secretKey, setSecretKey] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -39,6 +43,51 @@ export function SuperAdminPortal() {
     setIsDeleting(false);
   };
 
+  const fetchHotels = useCallback(async (keyOverride) => {
+    const activeKey = (keyOverride ?? secretKey ?? localStorage.getItem('jj_super_admin_key') ?? '').trim();
+    setIsLoadingHotels(true);
+    setHotelsError('');
+    try {
+      const res = await apiClient(`/api/hotels?_t=${Date.now()}`, {
+        headers: activeKey ? { 'X-Admin-Secret-Key': activeKey } : {},
+      });
+      if (res && res.success && Array.isArray(res.hotels)) {
+        setRegisteredHotels(res.hotels);
+        return { success: true };
+      }
+      if (res?.status === 401 || res?.status === 403) {
+        setIsAuthenticated(false);
+        setSecretKey('');
+        setRegisteredHotels([]);
+        localStorage.removeItem('jj_super_admin_key');
+        localStorage.removeItem('jj_access_token');
+        setAuthError('Session expired or invalid Admin Secret Key. Please sign in again.');
+        return { success: false, status: res.status };
+      }
+      setHotelsError(res?.error || 'Failed to load registered properties.');
+      return { success: false };
+    } catch (e) {
+      setHotelsError(e?.message || 'Error loading registered properties.');
+      return { success: false };
+    } finally {
+      setIsLoadingHotels(false);
+    }
+  }, [secretKey]);
+
+  const fetchAuditLogs = useCallback(async () => {
+    setIsLoadingLogs(true);
+    try {
+      const res = await apiClient('/api/audit?limit=25');
+      if (res && res.success && Array.isArray(res.logs)) {
+        setAuditLogs(res.logs);
+      }
+    } catch (e) {
+      console.warn('[SuperAdminPortal] Error fetching audit logs:', e);
+    } finally {
+      setIsLoadingLogs(false);
+    }
+  }, []);
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     const slug = deleteTarget.hotelSlug || deleteTarget.hotelId;
@@ -50,10 +99,16 @@ export function SuperAdminPortal() {
     setIsDeleting(true);
     setDeleteError('');
     try {
-      const result = await deleteHotel(slug);
+      const activeKey = (secretKey || localStorage.getItem('jj_super_admin_key') || '').trim();
+      const result = await apiClient(`/api/hotels/${encodeURIComponent(slug)}`, {
+        method: 'DELETE',
+        headers: activeKey ? { 'X-Admin-Secret-Key': activeKey } : {},
+        body: JSON.stringify({ secretKey: activeKey }),
+      });
       if (result && result.success) {
         setDeleteSuccess(result.message || `Property "${deleteTarget.name}" deleted successfully.`);
-        refreshHotels();
+        setRegisteredHotels((prev) => prev.filter((h) => (h.hotelSlug || h.hotelId) !== slug));
+        fetchHotels(activeKey);
         fetchAuditLogs();
         setTimeout(() => closeDeleteModal(), 1800);
       } else {
@@ -71,6 +126,7 @@ export function SuperAdminPortal() {
     if (savedToken) {
       setSecretKey(savedToken);
       setIsAuthenticated(true);
+      fetchHotels(savedToken);
       fetchAuditLogs();
     }
   }, []);
@@ -86,17 +142,19 @@ export function SuperAdminPortal() {
     setAuthError('');
 
     try {
+      const cleanKey = secretKey.trim();
       const res = await apiClient('/api/auth/super-login', {
         method: 'POST',
-        body: JSON.stringify({ secretKey: secretKey.trim() }),
+        body: JSON.stringify({ secretKey: cleanKey }),
       });
 
       if (res && res.success) {
         setIsAuthenticated(true);
-        localStorage.setItem('jj_super_admin_key', secretKey.trim());
+        localStorage.setItem('jj_super_admin_key', cleanKey);
         if (res.accessToken) {
           localStorage.setItem('jj_access_token', res.accessToken);
         }
+        fetchHotels(cleanKey);
         fetchAuditLogs();
       } else {
         setAuthError(res?.error || 'Invalid Admin Secret Key.');
@@ -108,24 +166,14 @@ export function SuperAdminPortal() {
     }
   };
 
-  const fetchAuditLogs = async () => {
-    setIsLoadingLogs(true);
-    try {
-      const res = await apiClient('/api/audit?limit=25');
-      if (res && res.success && Array.isArray(res.logs)) {
-        setAuditLogs(res.logs);
-      }
-    } catch (e) {
-      console.warn('[SuperAdminPortal] Error fetching audit logs:', e);
-    } finally {
-      setIsLoadingLogs(false);
-    }
-  };
-
   const handleLogoutSuper = () => {
     setIsAuthenticated(false);
     setSecretKey('');
+    setRegisteredHotels([]);
+    setAuditLogs([]);
     localStorage.removeItem('jj_super_admin_key');
+    localStorage.removeItem('jj_access_token');
+    apiClient('/api/auth/logout', { method: 'POST' }).catch(() => {});
   };
 
   if (!isAuthenticated) {
@@ -172,6 +220,16 @@ export function SuperAdminPortal() {
             style={{ width: '100%', height: '44px', justifyContent: 'center' }}
           >
             {isLoggingIn ? 'Verifying...' : 'Authenticate Super Admin'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="saas-btn saas-btn-ghost"
+            style={{ width: '100%', justifyContent: 'center', fontSize: '0.8125rem' }}
+          >
+            <ArrowLeft size={14} />
+            <span>Back to Home</span>
           </button>
         </form>
       </div>
@@ -249,15 +307,30 @@ export function SuperAdminPortal() {
           </h2>
           <button
             type="button"
-            onClick={refreshHotels}
+            onClick={() => fetchHotels()}
             className="saas-btn saas-btn-secondary"
             style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
           >
             <RefreshCw size={13} />
-            <span>Refresh List</span>
+            <span>{isLoadingHotels ? 'Loading...' : 'Refresh List'}</span>
           </button>
         </div>
 
+        {hotelsError && (
+          <div className="saas-badge saas-badge-danger" style={{ width: '100%', padding: '0.5rem 0.75rem', marginBottom: '1rem', borderRadius: 'var(--radius-sm)' }}>
+            <AlertCircle size={14} /> <span>{hotelsError}</span>
+          </div>
+        )}
+
+        {isLoadingHotels && registeredHotels.length === 0 ? (
+          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--slate-400)', fontSize: '0.8125rem' }}>
+            Loading registered properties...
+          </div>
+        ) : registeredHotels.length === 0 ? (
+          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--slate-400)', fontSize: '0.8125rem' }}>
+            No properties found. Click "Onboard Property" above to add your first hotel or business.
+          </div>
+        ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.875rem' }}>
           {registeredHotels.map((h) => (
             <div
@@ -300,6 +373,7 @@ export function SuperAdminPortal() {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Security Audit Trail */}
@@ -422,8 +496,9 @@ export function SuperAdminPortal() {
       <HotelRegistryModal
         isOpen={isRegistryOpen}
         onClose={() => setIsRegistryOpen(false)}
+        defaultSecretKey={secretKey}
         onHotelOnboarded={(slug) => {
-          refreshHotels();
+          fetchHotels();
           fetchAuditLogs();
         }}
       />

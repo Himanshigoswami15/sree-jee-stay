@@ -40,6 +40,9 @@ function purgeTokenIfMismatchOnBoot() {
   }
 
   const tokenHotel = (payload.hotelSlug || payload.hotelId || '').toLowerCase();
+  if (payload.role === 'SUPER_ADMIN' || tokenHotel === 'system') {
+    return;
+  }
   if (tokenHotel && tokenHotel !== currentSlug) {
     localStorage.removeItem('jj_access_token');
   }

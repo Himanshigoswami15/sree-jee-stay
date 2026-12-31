@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Building2, X, Plus, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 import { useFeedback } from '../../context/FeedbackContext';
 import { extractPlaceId, validateGoogleReviewLink } from '../../utils/googleReview';
 
-export function HotelRegistryModal({ isOpen, onClose, onHotelOnboarded }) {
+export function HotelRegistryModal({ isOpen, onClose, onHotelOnboarded, defaultSecretKey = '' }) {
   const { refreshHotels, registerHotel } = useFeedback();
 
   const [form, setForm] = useState({
@@ -13,8 +13,17 @@ export function HotelRegistryModal({ isOpen, onClose, onHotelOnboarded }) {
     googlePlaceId: '',
     password: '',
     tone: 'friendly',
-    secretKey: '',
+    secretKey: defaultSecretKey,
   });
+
+  useEffect(() => {
+    if (isOpen && defaultSecretKey) {
+      setForm((prev) => ({
+        ...prev,
+        secretKey: prev.secretKey || defaultSecretKey,
+      }));
+    }
+  }, [isOpen, defaultSecretKey]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +66,7 @@ export function HotelRegistryModal({ isOpen, onClose, onHotelOnboarded }) {
     const payload = {
       ...form,
       hotelSlug: cleanSlug,
-      secretKey: (form.secretKey || '').trim(),
+      secretKey: (form.secretKey || defaultSecretKey || '').trim(),
       password: form.password.trim(),
     };
 
@@ -65,7 +74,7 @@ export function HotelRegistryModal({ isOpen, onClose, onHotelOnboarded }) {
       const res = await apiClient('/api/hotels/onboard', {
         method: 'POST',
         headers: {
-          'X-Admin-Secret-Key': (form.secretKey || '').trim(),
+          'X-Admin-Secret-Key': payload.secretKey,
         },
         body: JSON.stringify(payload),
       });
